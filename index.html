@@ -2,454 +2,108 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Zambak</title>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background-color: rgb(4, 2, 3);
-    }
-    canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
+    body { margin: 0; background: #040203; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: 100vh; }
   </style>
 </head>
 <body>
-  <canvas id="scene"></canvas>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
 
-  <script>
-    const canvas = document.getElementById("scene");
-    const ctx = canvas.getContext("2d");
+let w, h, cols, rows;
+const size = 9;
+const chars = " .,:;+*#";
 
-    const RAMPS = [
-      " .,:;~",
-      ".,:;+*#",
-      ".,:;+*",
-      ".:+*",
-      ".:;+*",
-      ".:+*",
-      ".+*",
-      "=+*"
-    ];
+function resize() {
+  w = canvas.width = window.innerWidth;
+  h = canvas.height = window.innerHeight;
+  cols = Math.floor(w / size);
+  rows = Math.floor(h / size);
+}
+window.onresize = resize;
+resize();
 
-    let W = 0, H = 0, dpr = 1;
-    let cols = 0, rows = 0, cellW = 8, cellH = 8;
+function draw(t) {
+  ctx.fillStyle = "#040203";
+  ctx.fillRect(0, 0, w, h);
+  ctx.font = `bold ${size}px monospace`;
+  ctx.textBaseline = "top";
 
-    function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      W = window.innerWidth;
-      H = window.innerHeight;
-      canvas.width = Math.floor(W * dpr);
-      canvas.height = Math.floor(H * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const time = t * 0.001;
+  const cx1 = cols * 0.52, cy1 = rows * 0.35;
+  const cx2 = cols * 0.35, cy2 = rows * 0.60;
+  const cx3 = cols * 0.66, cy3 = rows * 0.68;
 
-      const base = Math.max(6, Math.min(9, Math.round(Math.min(W, H) / 95)));
-      cellW = base;
-      cellH = Math.max(6, Math.round(base * 0.96));
-      cols = Math.max(40, Math.floor(W / cellW));
-      rows = Math.max(40, Math.floor(H / cellH));
-    }
-    window.addEventListener("resize", resize);
-    resize();
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      let r = 0, g = 0, b = 0, lum = 0;
 
-    function hash2(x, y, seed) {
-      const s = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
-      return s - Math.floor(s);
-    }
-
-    function smoothstep(edge0, edge1, x) {
-      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-      return t * t * (3 - 2 * t);
-    }
-
-    function valueNoise(x, y, seed) {
-      const xi = Math.floor(x), yi = Math.floor(y);
-      const fx = smoothstep(0, 1, x - xi);
-      const fy = smoothstep(0, 1, y - yi);
-      const c00 = hash2(xi, yi, seed);
-      const c10 = hash2(xi + 1, yi, seed);
-      const c01 = hash2(xi, yi + 1, seed);
-      const c11 = hash2(xi + 1, yi + 1, seed);
-      const top = c00 + (c10 - c00) * fx;
-      const bot = c01 + (c11 - c01) * fx;
-      return top + (bot - top) * fy;
-    }
-
-    function fbm(x, y, octaves, seed) {
-      let total = 0, amp = 0.5, norm = 0;
-      for (let i = 0; i < octaves; i++) {
-        total += amp * valueNoise(x, y, seed + i);
-        norm += amp;
-        x = x * 2.03 + 1.7;
-        y = y * 2.03 + 9.2;
-        amp *= 0.5;
-      }
-      return total / norm;
-    }
-
-    // Duman hücreleri
-    const smokeCells = [];
-    function buildSmokeGrid() {
-      smokeCells.length = 0;
-      for (let r = 0; r < rows; r++) {
-        const ny = r / rows;
-        for (let c = 0; c < cols; c++) {
-          const nx = c / cols;
-          const w1 = fbm(nx * 5.2, ny * 5.2, 3, 21);
-          const w2 = fbm(nx * 5.2 + 5.2, ny * 5.2 + 1.3, 3, 23);
-          const n0 = fbm(nx * 5.5 + 1.4 * w1, ny * 3.2 + 1.2 * w2, 3, 25);
-          const n1 = fbm(nx * 7.0 + 1.6 * w2, ny * 2.8 - 0.8 * w1, 3, 29);
-          const cov = smoothstep(0.22, 0.62, fbm(nx * 3.5 + 0.6 * w1, ny * 3.0, 3, 41));
-          const tint = fbm(nx * 6.0 + 9.0, ny * 6.0, 2, 43);
-          smokeCells.push({ c, r, nx, ny, n0, n1, cov, tint });
-        }
-      }
-    }
-    buildSmokeGrid();
-    window.addEventListener("resize", () => {
-      resize();
-      buildSmokeGrid();
-    });
-
-    function bezier2D(p0, p1, p2, p3, t) {
-      const u = 1 - t;
-      const tt = t * t, uu = u * u;
-      return {
-        x: uu * u * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + tt * t * p3.x,
-        y: uu * u * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + tt * t * p3.y
-      };
-    }
-
-    // Karakter hücre havuzu (her karede yeniden yaratmak yerine yeniden kullanıyoruz)
-    const glyphs = Array.from({ length: 7000 }, () => ({
-      ch: " ",
-      r: 0,
-      g: 0,
-      b: 0,
-      a: 0,
-      x: 0,
-      y: 0,
-      bold: true
-    }));
-    let glyphCursor = 0;
-
-    function pushGlyph(col, row, ch, r, g, b, a = 1, bold = true) {
-      if (col < 0 || col >= cols || row < 0 || row >= rows || glyphCursor >= glyphs.length) return;
-      const item = glyphs[glyphCursor++];
-      item.x = col * cellW;
-      item.y = row * cellH;
-      item.ch = ch;
-      item.r = Math.max(0, Math.min(255, r));
-      item.g = Math.max(0, Math.min(255, g));
-      item.b = Math.max(0, Math.min(255, b));
-      item.a = Math.max(0, Math.min(1, a));
-      item.bold = bold;
-    }
-
-    function pickChar(kind, intensity) {
-      const ramp = RAMPS[kind] || RAMPS[1];
-      const idx = Math.max(0, Math.min(ramp.length - 1, Math.floor(intensity * (ramp.length - 1))));
-      return ramp[idx];
-    }
-
-    function drawAsciiLily(cx, cy, radiusX, radiusY, bloom, t, seedOffset) {
-      const petalCount = 6;
-      for (let p = 0; p < petalCount; p++) {
-        const baseAngle = (p * Math.PI * 2) / petalCount + seedOffset + Math.sin(t * 0.65 + p) * 0.04;
-        const isSepal = p % 2 === 1;
-        const lenScale = (isSepal ? 0.88 : 1.0) * (0.42 + 0.58 * bloom);
-        const widScale = (isSepal ? 0.75 : 1.0) * (0.55 + 0.45 * bloom);
-
-        const stepsS = 44;
-        const stepsV = 22;
-        for (let i = 0; i <= stepsS; i++) {
-          const s = i / stepsS;
-          const shape = Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(0.07 + 0.93 * s, 0.95))), 0.80);
-          const ruffle = Math.sin(17 * s + p * 1.7 + t * 1.2) * 0.08 * s;
-
-          for (let j = -stepsV; j <= stepsV; j++) {
-            const v = j / stepsV;
-            const absV = Math.abs(v);
-            if (absV > 1) continue;
-
-            const across = v * shape * widScale * radiusX * 0.62;
-            const along = s * lenScale * radiusY;
-            const cupCurve = (absV * absV * 0.14 - 0.04 * Math.exp(-Math.pow(v / 0.18, 2)) + ruffle) * radiusY * 0.25;
-
-            const cosA = Math.cos(baseAngle);
-            const sinA = Math.sin(baseAngle);
-            const px = cx + across * cosA - (along - cupCurve) * sinA;
-            const py = cy + across * sinA + (along - cupCurve) * cosA;
-
-            const col = Math.floor(px / cellW);
-            const row = Math.floor(py / cellH);
-
-            // Renk karışımı (derin pembe, açık pembe, orta damar ve kenar parlaklığı)
-            const deepFactor = Math.exp(-Math.pow((absV - 0.45) / 0.28, 2)) * smoothstep(0.1, 0.45, s) * smoothstep(1.0, 0.65, s);
-            const midrib = Math.exp(-Math.pow(v / 0.12, 2)) * smoothstep(0.95, 0.25, s);
-            const rim = Math.max(smoothstep(0.88, 1.0, absV), smoothstep(0.93, 1.0, s));
-            const throat = smoothstep(0.28, 0.03, s);
-
-            const shimmer = 0.75 + 0.35 * Math.sin(t * 2.4 + s * 10 + v * 6 + p);
-            let r = 242 * (1 - 0.65 * deepFactor) + 208 * (0.65 * deepFactor);
-            let g = 98 * (1 - 0.65 * deepFactor) + 46 * (0.65 * deepFactor);
-            let b = 162 * (1 - 0.65 * deepFactor) + 124 * (0.65 * deepFactor);
-
-            r = r * (1 - 0.55 * midrib) + 255 * (0.55 * midrib);
-            g = g * (1 - 0.55 * midrib) + 205 * (0.55 * midrib);
-            b = b * (1 - 0.55 * midrib) + 225 * (0.55 * midrib);
-
-            r = r * (1 - 0.75 * throat) + 255 * (0.75 * throat);
-            g = g * (1 - 0.75 * throat) + 232 * (0.75 * throat);
-            b = b * (1 - 0.75 * throat) + 224 * (0.75 * throat);
-
-            if (rim > 0.05) {
-              r = r * (1 - rim) + 255 * rim;
-              g = g * (1 - rim) + 232 * rim;
-              b = b * (1 - rim) + 245 * rim;
-            }
-
-            const intensity = Math.min(1, (0.45 + 0.55 * (1 - absV * 0.45) + 0.45 * rim + 0.25 * midrib) * shimmer);
-            const ch = pickChar(1, intensity);
-            pushGlyph(col, row, ch, r * (0.82 + 0.28 * intensity), g * (0.82 + 0.28 * intensity), b * (0.82 + 0.28 * intensity), 0.96, true);
-          }
-        }
+      // Duman arka planı
+      const smoke = Math.sin(x * 0.12 + time) * Math.cos(y * 0.1 - time * 0.5);
+      if (smoke > 0.3) {
+        const s = (smoke - 0.3) * 0.5;
+        r += 180 * s; g += 80 * s; b += 120 * s; lum += s * 0.4;
       }
 
-      // Polen telleri ve başçıkları
-      for (let k = 0; k < 6; k++) {
-        const ang = (k * Math.PI * 2) / 6 + 0.35 + Math.sin(t * 0.8 + k) * 0.06;
-        const reach = Math.min(radiusX, radiusY) * 0.46 * (0.35 + 0.65 * bloom);
-        for (let u = 0; u <= 14; u++) {
-          const frac = u / 14;
-          const curveOut = Math.sin(frac * Math.PI) * reach * 0.14;
-          const fx = cx + Math.cos(ang) * reach * frac - Math.sin(ang) * curveOut;
-          const fy = cy + Math.sin(ang) * reach * frac + Math.cos(ang) * curveOut;
-          pushGlyph(Math.floor(fx / cellW), Math.floor(fy / cellH), frac > 0.85 ? "*" : "+", 255, 232, 224, 0.95, true);
-        }
-        const ax = cx + Math.cos(ang) * reach;
-        const ay = cy + Math.sin(ang) * reach;
-        const isGold = k % 2 === 1;
-        pushGlyph(
-          Math.floor(ax / cellW),
-          Math.floor(ay / cellH),
-          "#",
-          isGold ? 236 : 196,
-          isGold ? 158 : 64,
-          isGold ? 82 : 102,
-          1,
-          true
-        );
+      // 1. Zambak (Üst)
+      const dx1 = x - cx1, dy1 = y - cy1;
+      const d1 = Math.hypot(dx1, dy1);
+      const a1 = Math.atan2(dy1, dx1) + Math.sin(time) * 0.05;
+      const p1 = (1 + 0.55 * Math.cos(a1 * 6)) * Math.min(cols, rows) * 0.16;
+      if (d1 < p1) {
+        const f = 1 - d1 / p1;
+        r = 250; g = 100 + 130 * f; b = 170 + 70 * f;
+        lum = 0.4 + 0.6 * f;
+      }
+
+      // 2. Zambak (Sol alt)
+      const dx2 = x - cx2, dy2 = y - cy2;
+      const d2 = Math.hypot(dx2, dy2);
+      const a2 = Math.atan2(dy2, dx2) - Math.sin(time * 0.8) * 0.05;
+      const p2 = (1 + 0.55 * Math.cos(a2 * 6)) * Math.min(cols, rows) * 0.13;
+      if (d2 < p2) {
+        const f = 1 - d2 / p2;
+        r = 245; g = 90 + 120 * f; b = 160 + 70 * f;
+        lum = 0.4 + 0.6 * f;
+      }
+
+      // 3. Tomurcuk (Sağ alt)
+      const dx3 = (x - cx3) * 1.8, dy3 = y - cy3;
+      const d3 = Math.hypot(dx3, dy3);
+      if (d3 < Math.min(cols, rows) * 0.11) {
+        const f = 1 - d3 / (Math.min(cols, rows) * 0.11);
+        r = 230; g = 110 + 90 * f; b = 160 + 60 * f;
+        lum = 0.4 + 0.6 * f;
+      }
+
+      // Saplar
+      if (y > cy1 && y < rows && Math.abs(x - (cx1 + (y - cy1) * 0.05)) < 1.2) {
+        r = 160; g = 220; b = 140; lum = 0.7;
+      }
+      if (y > cy2 && y < rows && Math.abs(x - (cx2 + (y - cy2) * 0.45)) < 1.1) {
+        r = 160; g = 220; b = 140; lum = 0.65;
+      }
+
+      // Yıldızlar
+      const star = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      if ((star - Math.floor(star)) > 0.996) {
+        r = 255; g = 245; b = 255; lum = 0.5 + 0.5 * Math.sin(time * 4 + x);
+      }
+
+      if (lum > 0.1) {
+        const ch = chars[Math.min(chars.length - 1, Math.floor(lum * chars.length))];
+        ctx.fillStyle = `rgb(${r|0},${g|0},${b|0})`;
+        ctx.fillText(ch, x * size, y * size);
       }
     }
-
-    function drawAsciiBud(bx, by, len, wid, sway, t) {
-      const stepsS = 28;
-      const stepsA = 18;
-      for (let i = 0; i <= stepsS; i++) {
-        const s = i / stepsS;
-        const profile = Math.max(0.14 * (1 - s), Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(s, 1.45))), 0.72));
-        const rHalf = wid * 0.5 * profile;
-        const y = by - s * len;
-        for (let j = -stepsA; j <= stepsA; j++) {
-          const v = j / stepsA;
-          const x = bx + sway * 0.5 + v * rHalf + Math.sin(s * 6 + t) * 1.5;
-          const seam = Math.exp(-Math.pow(v / 0.14, 2));
-          const r = 214 * (1 - seam) + 255 * seam;
-          const g = 82 * (1 - seam) + 225 * seam;
-          const b = 142 * (1 - seam) + 240 * seam;
-          const intensity = 0.55 + 0.45 * (1 - Math.abs(v) * 0.5) + 0.35 * seam;
-          pushGlyph(Math.floor(x / cellW), Math.floor(y / cellH), pickChar(1, intensity), r, g, b, 0.95, true);
-        }
-      }
-    }
-
-    function drawAsciiCurve(p0, p1, p2, p3, thickness, sway, rCol, gCol, bCol, steps) {
-      for (let i = 0; i <= steps; i++) {
-        const u = i / steps;
-        const pt = bezier2D(p0, p1, p2, p3, u);
-        const x = pt.x + sway * u;
-        const y = pt.y;
-        const half = Math.max(0.5, thickness * Math.sin(Math.PI * Math.pow(u, 0.75)));
-        const spread = Math.max(0, Math.floor(half / cellW));
-        for (let dx = -spread; dx <= spread; dx++) {
-          const att = 1 - Math.abs(dx) / (spread + 1.2);
-          pushGlyph(
-            Math.floor(x / cellW) + dx,
-            Math.floor(y / cellH),
-            pickChar(2, 0.45 + 0.55 * att),
-            rCol * (0.75 + 0.3 * att),
-            gCol * (0.75 + 0.3 * att),
-            bCol * (0.75 + 0.3 * att),
-            0.88,
-            true
-          );
-        }
-      }
-    }
-
-    function drawAsciiLeaf(lx, ly, length, width, angle, sway) {
-      const steps = 26;
-      const cosA = Math.cos(angle + sway * 0.0015);
-      const sinA = Math.sin(angle + sway * 0.0015);
-      for (let i = 0; i <= steps; i++) {
-        const s = i / steps;
-        const env = Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(s, 0.8))), 0.72);
-        const halfW = width * 0.5 * env;
-        const wSteps = Math.max(1, Math.floor(halfW / cellW));
-        for (let j = -wSteps; j <= wSteps; j++) {
-          const v = wSteps === 0 ? 0 : j / wSteps;
-          const localX = s * length;
-          const localY = v * halfW;
-          const wx = lx + sway * 0.45 + localX * cosA - localY * sinA;
-          const wy = ly + localX * sinA + localY * cosA;
-          const rim = smoothstep(0.65, 1.0, Math.abs(v));
-          const mid = Math.exp(-Math.pow(v / 0.18, 2));
-          const r = 160 * (1 - rim) + 236 * rim;
-          const g = 214 * (1 - rim) + 255 * rim;
-          const b = 146 * (1 - rim) + 224 * rim;
-          const intensity = 0.5 + 0.5 * (rim + 0.4 * mid);
-          pushGlyph(Math.floor(wx / cellW), Math.floor(wy / cellH), pickChar(2, intensity), r, g, b, 0.92, true);
-        }
-      }
-    }
-
-    // İnce lifler ve yıldız ışıltıları
-    const fibers = Array.from({ length: 45 }, (_, idx) => {
-      const ang = -Math.PI * 0.85 + (idx / 45) * Math.PI * 0.7;
-      return {
-        len: 0.18 + hash2(idx, 1, 91) * 0.28,
-        ang,
-        curve: (hash2(idx, 2, 92) - 0.5) * 0.5,
-        phase: hash2(idx, 3, 93) * Math.PI * 2
-      };
-    });
-
-    const sparkles = Array.from({ length: 90 }, (_, idx) => ({
-      nx: hash2(idx, 10, 77),
-      ny: hash2(idx, 20, 78) * 0.92 + 0.04,
-      rate: 1 + Math.floor(hash2(idx, 30, 79) * 3),
-      phase: hash2(idx, 40, 80) * Math.PI * 2,
-      cross: idx % 4 === 0
-    }));
-
-    const startTime = performance.now();
-
-    function render(now) {
-      const seconds = (now - startTime) / 1000;
-      const phase = (Math.PI * 2 * (seconds - 4.0)) / 11.0;
-      const bloom = Math.min(1, Math.max(0, (seconds - 0.3) / 2.8));
-      const smoothBloom = bloom * bloom * (3 - 2 * bloom);
-      const sway = Math.sin(phase) * Math.min(W, H) * 0.022;
-
-      glyphCursor = 0;
-
-      ctx.fillStyle = "rgb(4, 2, 3)";
-      ctx.fillRect(0, 0, W, H);
-
-      // 1. Duman katmanı (karakter dokulu)
-      const cPh = Math.cos(phase), sPh = Math.sin(phase);
-      for (let k = 0; k < smokeCells.length; k++) {
-        const sc = smokeCells[k];
-        const a = Math.PI * 2 * 4 * sc.n0 + 1.2 * (0.2 * cPh - 0.2 * sPh) - phase;
-        const b = Math.PI * 2 * 10 * sc.n1 + 0.8 * (0.2 * sPh + 0.2 * cPh) - 2 * phase;
-        const wave = 0.5 + 0.5 * Math.cos(a);
-        const veil = smoothstep(0.55, 0.96, wave);
-        const edge = Math.exp(-Math.pow((wave - 0.58) / 0.08, 2));
-        const wisp = Math.pow(0.5 + 0.5 * Math.cos(b), 8);
-        const strength = sc.cov * (0.25 * veil + 0.55 * edge + 0.55 * wisp);
-
-        if (strength > 0.22) {
-          const isRose = sc.tint > 0.45;
-          const r = (isRose ? 232 : 210) * (0.65 + 0.35 * strength);
-          const g = (isRose ? 128 : 104) * (0.65 + 0.35 * strength);
-          const b = (isRose ? 174 : 128) * (0.65 + 0.35 * strength);
-          pushGlyph(sc.c, sc.r, pickChar(0, Math.min(1, strength)), r, g, b, Math.min(0.45, strength * 0.42), false);
-        }
-      }
-
-      const unit = Math.min(W, H);
-      const root = { x: W * 0.56, y: H * 1.02 };
-
-      // 2. İnce lifler
-      for (let i = 0; i < fibers.length; i++) {
-        const fb = fibers[i];
-        const reach = unit * fb.len;
-        const endX = root.x + Math.cos(fb.ang + Math.sin(phase + fb.phase) * 0.04) * reach;
-        const endY = root.y + Math.sin(fb.ang) * reach;
-        const midX = (root.x + endX) * 0.5 + Math.cos(fb.ang + 1.57) * reach * fb.curve;
-        const midY = (root.y + endY) * 0.5 + Math.sin(fb.ang + 1.57) * reach * fb.curve;
-        drawAsciiCurve(
-          root,
-          { x: (root.x + midX) * 0.5, y: (root.y + midY) * 0.5 },
-          { x: midX, y: midY },
-          { x: endX, y: endY },
-          Math.max(1.2, unit * 0.0035),
-          sway * 0.5,
-          228,
-          215,
-          184,
-          28
-        );
-      }
-
-      const l1 = { x: W * 0.52, y: H * 0.36 };
-      const l2 = { x: W * 0.34, y: H * 0.62 };
-      const bud = { x: W * 0.68, y: H * 0.72 };
-
-      // 3. Saplar
-      drawAsciiCurve(root, { x: W * 0.55, y: H * 0.78 }, { x: W * 0.53, y: H * 0.56 }, l1, Math.max(3, unit * 0.008), sway, 186, 228, 160, 48);
-      drawAsciiCurve(root, { x: W * 0.48, y: H * 0.84 }, { x: W * 0.40, y: H * 0.72 }, l2, Math.max(2.5, unit * 0.007), sway * 0.85, 186, 228, 160, 42);
-      drawAsciiCurve(root, { x: W * 0.60, y: H * 0.88 }, { x: W * 0.64, y: H * 0.80 }, bud, Math.max(2.5, unit * 0.0065), sway * 0.65, 186, 228, 160, 34);
-
-      // 4. Yapraklar
-      drawAsciiLeaf(W * 0.54, H * 0.64, unit * 0.17, unit * 0.042, -0.55, sway);
-      drawAsciiLeaf(W * 0.57, H * 0.77, unit * 0.16, unit * 0.038, -0.35, sway);
-      drawAsciiLeaf(W * 0.45, H * 0.81, unit * 0.16, unit * 0.038, -2.55, sway);
-      drawAsciiLeaf(W * 0.58, H * 0.87, unit * 0.13, unit * 0.032, -0.75, sway);
-
-      // 5. Tomurcuk ve zambaklar
-      drawAsciiBud(bud.x, bud.y, unit * 0.145, unit * 0.075, sway * 0.65, phase);
-      drawAsciiLily(l2.x + sway * 0.85, l2.y, unit * 0.175, unit * 0.185, smoothBloom, phase + 1.2, -0.2);
-      drawAsciiLily(l1.x + sway, l1.y, unit * 0.215, unit * 0.225, smoothBloom, phase, 0.08);
-
-      // 6. Yıldız parıltıları
-      for (let i = 0; i < sparkles.length; i++) {
-        const sp = sparkles[i];
-        const tw = smoothstep(0.62, 1.0, 0.5 + 0.5 * Math.sin(sp.rate * phase + sp.phase));
-        if (tw > 0.05) {
-          const sc = Math.floor(sp.nx * cols);
-          const sr = Math.floor(sp.ny * rows);
-          pushGlyph(sc, sr, sp.cross ? "+" : "*", 255, 248, 252, tw, true);
-          if (sp.cross && tw > 0.5) {
-            pushGlyph(sc - 1, sr, "-", 255, 220, 238, tw * 0.65, false);
-            pushGlyph(sc + 1, sr, "-", 255, 220, 238, tw * 0.65, false);
-          }
-        }
-      }
-
-      // Karakterleri çiz
-      ctx.textBaseline = "top";
-      for (let i = 0; i < glyphCursor; i++) {
-        const g = glyphs[i];
-        ctx.font = `${g.bold ? "bold " : ""}${cellH}px Consolas, "Courier New", monospace`;
-        ctx.fillStyle = `rgba(${g.r | 0}, ${g.g | 0}, ${g.b | 0}, ${g.a.toFixed(2)})`;
-        ctx.fillText(g.ch, g.x, g.y);
-      }
-
-      requestAnimationFrame(render);
-    }
-
-    requestAnimationFrame(render);
-  </script>
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
 </body>
 </html>
